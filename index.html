@@ -406,7 +406,7 @@ body.is-saving .btn,body.is-saving .react{cursor:progress}
 // ↓ Apps Script 웹 앱 배포 주소(…/exec)를 따옴표 안에 넣으세요. 비워 두면 미리보기(데모) 모드로 열립니다.
 const API_URL = 'https://script.google.com/macros/s/AKfycbzyxqkFMQTlKtuK-U55f5e1g4a47gvXNWfWVKbSeDFFUozt04TTZOXOQ5ayR2pXiId4/exec';
 const POLL_MS = 12000;   // 자동 새로고침 간격(밀리초) — 바뀐 것이 없으면 아주 짧게 응답
-const EXPECTED_SERVER = '2026-11-24e';   // 이 화면과 짝이 맞는 Code.gs 버전
+const EXPECTED_SERVER = '2026-12-02';   // 이 화면과 짝이 맞는 Code.gs 버전
 
 const CATEGORIES = [
   {id:'c1', name:'학교환경/급식', depts:['행정실','관리자','급식실'], color:'#C46A45', bg:'#FBDCCB', icon:'meal'},
@@ -419,6 +419,9 @@ const CATEGORIES = [
 ];
 const ETC_TEXT = '이런 의견도 있어요.';
 const ALL_DEPTS = []; CATEGORIES.forEach(c=>c.depts.forEach(d=>{ if(!ALL_DEPTS.includes(d)) ALL_DEPTS.push(d); }));
+const INTEGRATED = '통합부서';   // 부서가 없는 사람도 발표: 모든 안건 항목에서 골라 발표
+ALL_DEPTS.push(INTEGRATED);
+const INTEGRATED_STYLE = {color:'#575FC2', bg:'#E1DEFA', icon:'spark'};
 const REACTIONS = [{k:'like',e:'👍',t:'공감'},{k:'love',e:'❤️',t:'좋아요'},{k:'more',e:'🙋',t:'더 논의해요'}];
 const COLORS = ['#A9AEF0','#F7B79C','#9ED8C2','#F5D67F','#EFA9C4'];
 const CLOUD_COLORS = ['#575FC2','#C46A45','#3E8E70','#B5527C','#3C78AE','#9A7A1E'];
@@ -886,7 +889,9 @@ function renderBig(){
 /* ----- 발표 모드 ----- */
 /* ===== 발표 모드: 부서별 발표자료 ===== */
 function dkey(d){ return 'd'+ALL_DEPTS.indexOf(d); }
-function deptCats(d){ return CATEGORIES.filter(c=>c.depts.includes(d)); }
+function deptCats(d){ return d===INTEGRATED ? CATEGORIES : CATEGORIES.filter(c=>c.depts.includes(d)); }
+function deptStyle(d){ return d===INTEGRATED ? INTEGRATED_STYLE : deptCats(d)[0]; }
+function deptSub(d){ return d===INTEGRATED ? '모든 안건 항목에서 선택' : deptCats(d).map(c=>c.name).join(', '); }
 function ownAgendas(d){ const ids = deptCats(d).map(c=>c.id); return S.agendas.filter(a=>ids.includes(a.catId)).sort((x,y)=>ids.indexOf(x.catId)-ids.indexOf(y.catId) || x.order-y.order); }
 function deckOf(d){ return (S.presDecks||{})[d]; }
 function isAdminView(){ return !!ui.pw; }
@@ -902,7 +907,7 @@ function syncDeck(d){
     ui.drafts['pres_end_'+dk] = k.data.end || '';
     P.loaded[d] = k.updatedAt;
   }
-  if(!P.inc[d]) P.inc[d] = ownAgendas(d).map(a=>a.id);    // 처음엔 우리 부서 담당 안건 모두 선택
+  if(!P.inc[d]) P.inc[d] = d===INTEGRATED ? [] : ownAgendas(d).map(a=>a.id);    // 처음엔 우리 부서 담당 안건 모두 선택 (통합부서는 빈 상태)
   if(ui.drafts['pres_extra_'+dk] === undefined) ui.drafts['pres_extra_'+dk] = '';
   if(ui.drafts['pres_end_'+dk] === undefined) ui.drafts['pres_end_'+dk] = '';
 }
@@ -927,7 +932,7 @@ function viewPresent(){
     : '발표할 <b>부서</b>를 고르고 발표자료를 정리해 저장하세요. 저장한 자료는 이 노트북과 사회자 노트북에서만 볼 수 있습니다.'}</p></div></div>`;
   if(admin){
     const rows = ALL_DEPTS.map(d=>{ const k=deckOf(d), st=deptStatus(d), n = k && k.data ? (k.data.include||[]).filter(id=>S.agendas.some(a=>a.id===id)).length : 0;
-      return `<tr class="${P.dept===d?'cur':''}"><td><b>${esc(d)}</b></td><td class="sm muted">${esc(deptCats(d).map(c=>c.name).join(', '))}</td>
+      return `<tr class="${P.dept===d?'cur':''}"><td><b>${esc(d)}</b></td><td class="sm muted">${esc(deptSub(d))}</td>
         <td>${k ? `<span class="st-chip saved">✓ 저장됨</span> <span class="muted sm">${fmt(k.updatedAt)}</span>` : '<span class="st-chip none">미저장</span>'}</td>
         <td class="num">${k ? n+'건' : '—'}</td>
         <td class="nowrap"><button class="btn ${k?'':'ghost '}sm" onclick="presDept('${esc(d)}')">${k ? '열기' : '직접 만들기'}</button>${k ? ` <button class="link del" onclick="resetPres('${esc(d)}')">잠금 해제</button>` : ''}</td></tr>`; }).join('');
@@ -936,8 +941,8 @@ function viewPresent(){
       <table class="tbl"><thead><tr><th>부서</th><th>담당 항목</th><th>상태</th><th class="num">세부안건</th><th></th></tr></thead><tbody>${rows}</tbody></table>
       <p class="hint" style="margin:8px 0 0">잠금 해제: 부서 자료를 지워서, 그 부서가 다른 노트북에서 새로 만들 수 있게 합니다.</p></section>`;
   } else {
-    h += `<div class="pick">${ALL_DEPTS.map(d=>{ const c=deptCats(d)[0], st=deptStatus(d);
-      return `<button class="pick-btn ${P.dept===d?'on':''}" style="--ac:${c.color};--acbg:${c.bg}" onclick="presDept('${esc(d)}')"><span class="pi">${icon(c.icon)}</span><span>${esc(d)}<small>${esc(deptCats(d).map(x=>x.name).join(', '))}</small></span><span class="st-chip ${st.cls}">${st.txt}</span></button>`; }).join('')}</div>
+    h += `<div class="pick">${ALL_DEPTS.map(d=>{ const c=deptStyle(d), st=deptStatus(d);
+      return `<button class="pick-btn ${P.dept===d?'on':''}" style="--ac:${c.color};--acbg:${c.bg}" onclick="presDept('${esc(d)}')"><span class="pi">${icon(c.icon)}</span><span>${esc(d)}<small>${esc(deptSub(d))}</small></span><span class="st-chip ${st.cls}">${st.txt}</span></button>`; }).join('')}</div>
       <p class="hint" style="margin:6px 0 0">사회자는 <b>담당자</b> 탭에서 로그인하면 모든 부서의 발표자료를 볼 수 있습니다.</p>`;
   }
   if(!P.dept) return h + (admin ? '' : '<div class="deck-bar" style="justify-content:center"><span class="muted">위에서 발표할 부서를 골라 주세요.</span></div>');
@@ -954,9 +959,9 @@ function viewPresent(){
     h += `<div class="sel-head"><b style="color:${c.color}">${esc(c.name)} <span class="muted" style="font-weight:500">(${list.filter(a=>inc.includes(a.id)).length}/${list.length})</span></b>${list.length?`<span><button class="link" onclick="presAll('${c.id}',true)">전체 선택</button> · <button class="link" onclick="presAll('${c.id}',false)">전체 해제</button></span>`:''}</div>`;
     h += list.length ? `<div class="sel-list" style="margin-bottom:12px">${list.map(a=>`<label class="sel-item"><input type="checkbox" ${inc.includes(a.id)?'checked':''} onchange="presSel('${a.id}',this.checked)"><span>${esc(a.title)}</span><small>${ansOf(a.id).length?'공식답변 '+ansOf(a.id).length+'건 · ':''}답글 ${repliesOf(a.id).length}</small></label>`).join('')}</div>` : '<p class="empty" style="padding:8px">등록된 세부안건이 없습니다.</p>';
   });
-  h += `<div class="addl"><div class="sel-head" style="margin:8px 0 8px"><b>다른 항목에서 추가한 안건 (${others.length})</b><button class="btn ghost sm" onclick="ui.pres.addOpen=!ui.pres.addOpen;render()">${P.addOpen?'닫기':'+ 다른 항목의 안건 추가'}</button></div>`;
-  if(others.length) h += `<div class="sel-list">${others.map(id=>{ const a=S.agendas.find(x=>x.id===id), ac=catOf(a.catId); return `<div class="sel-item addl-item" style="--ac:${ac.color};--acbg:${ac.bg}"><span class="mini-tag">${esc(ac.name)}</span><span>${esc(a.title)}</span><button class="link del" onclick="presSel('${id}',false)">빼기</button></div>`; }).join('')}</div>`;
-  if(P.addOpen){
+  if(d===INTEGRATED) h += '<div>'; else h += `<div class="addl"><div class="sel-head" style="margin:8px 0 8px"><b>다른 항목에서 추가한 안건 (${others.length})</b><button class="btn ghost sm" onclick="ui.pres.addOpen=!ui.pres.addOpen;render()">${P.addOpen?'닫기':'+ 다른 항목의 안건 추가'}</button></div>`;
+  if(d!==INTEGRATED && others.length) h += `<div class="sel-list">${others.map(id=>{ const a=S.agendas.find(x=>x.id===id), ac=catOf(a.catId); return `<div class="sel-item addl-item" style="--ac:${ac.color};--acbg:${ac.bg}"><span class="mini-tag">${esc(ac.name)}</span><span>${esc(a.title)}</span><button class="link del" onclick="presSel('${id}',false)">빼기</button></div>`; }).join('')}</div>`;
+  if(P.addOpen && d!==INTEGRATED){
     const groups = CATEGORIES.filter(x=>!deptCats(d).includes(x)).map(x=>({x, list:S.agendas.filter(a=>a.catId===x.id)})).filter(g=>g.list.length);
     h += `<div class="addl-pop">${groups.length ? groups.map(g=>`<div class="addl-group" style="--ac:${g.x.color};--acbg:${g.x.bg}"><div class="addl-h"><span class="pi">${icon(g.x.icon)}</span>${esc(g.x.name)}</div>${g.list.map(a=>`<label class="sel-item"><input type="checkbox" ${inc.includes(a.id)?'checked':''} onchange="presSel('${a.id}',this.checked)"><span>${esc(a.title)}</span><small>답글 ${repliesOf(a.id).length}</small></label>`).join('')}</div>`).join('') : '<p class="empty">다른 항목에 등록된 세부안건이 없습니다.</p>'}</div>`;
   }
@@ -1032,16 +1037,16 @@ function fitSlide(){
   sl.style.fontSize = (w/56*ui.pres.zoom)+'px';
 }
 function renderSlide(){
-  const P = ui.pres, s = P.slides[P.idx], d = P.dept, cats = deptCats(d), c = cats[0], dk = dkey(d), sl = document.getElementById('slide');
+  const P = ui.pres, s = P.slides[P.idx], d = P.dept, cats = deptCats(d), c = deptStyle(d), dk = dkey(d), sl = document.getElementById('slide');
   sl.style.setProperty('--sac', c.color); sl.style.setProperty('--sacbg', c.bg);
   sl.classList.toggle('warm', s.t==='cover' || s.t==='end');
   const nItems = P.slides.filter(x=>x.t==='item').length;
   let h = '';
   if(s.t==='cover'){
     const catIds = cats.map(x=>x.id);
-    h = `<div class="sl-cover"><div class="sl-cover-text"><span class="sl-badge">행복한 학교를 위한 대토론회 · 부서 발표</span>
+    h = `<div class="sl-cover"><div class="sl-cover-text"><span class="sl-badge">행복한 학교를 위한 대토론회 · ${d===INTEGRATED ? '통합 발표' : '부서 발표'}</span>
       <div class="sl-cic">${icon(c.icon)}</div>
-      <h1>${esc(d)}</h1><p>${esc(cats.map(x=>x.name).join(' · '))}</p>
+      <h1>${esc(d)}</h1><p>${esc(d===INTEGRATED ? '여러 안건 항목에 대한 통합 발표' : cats.map(x=>x.name).join(' · '))}</p>
       <div class="sl-count">세부안건 ${nItems}건${(()=>{ const n=P.slides.filter(x=>x.t==='item' && !catIds.includes((S.agendas.find(a=>a.id===x.id)||{}).catId)).length; return n?` (다른 항목 ${n}건 포함)`:''; })()}${P.slides.some(x=>x.t==='extra')?' · 추가의견':''}</div></div>
       <div class="sl-cover-art">${HERO_SVG}</div></div>`;
   } else if(s.t==='end'){
